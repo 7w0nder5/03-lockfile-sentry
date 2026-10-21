@@ -1,0 +1,27 @@
+{
+  "name": "lockfile-sentry",
+  "version": "0.1.0",
+  "description": "Review security-relevant metadata changes between npm lockfiles, offline.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "lockfile-sentry": "src/cli.js"
+  },
+  "files": [
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "lockfile",
+    "npm",
+    "security",
+    "supply-chain"
+  ]
+}

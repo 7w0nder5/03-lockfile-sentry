@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { MAX_LOCKFILE_BYTES, readLockfile } from "../src/lockfile.js";
+
+async function temporaryFile(name, content) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lockfile-sentry-"));
+  const file = path.join(directory, name);
+  await writeFile(file, content);
+  return file;
+}
+
+test("reads v2 metadata, preserves raw locations, and ignores unknown fields", async () => {
+  const file = await temporaryFile("锁文件.json", `\uFEFF{
+    "lockfileVersion": 2,
+    "packages": {
+      "": { "name": "root" },
+      "node_modules/@scope/tool": {
+        "version": "1.2.3",
+        "hasInstallScript": false,
+        "bin": { "tool": "cli.js" },
+        "unknown": "ignored"
+      }
+    }
+  }`);
+
+  const lockfile = await readLockfile(file);
+  assert.equal(lockfile.lockfileVersion, 2);
+  assert.equal(lockfile.packageCount, 1);
+  assert.deepEqual({ ...lockfile.packages }, {
+    "node_modules/@scope/tool": {
+      version: "1.2.3",
+      hasInstallScript: false,
+      bin: { tool: "cli.js" },
+    },
+  });
+});
+
+test("reads v3 nested location keys without deriving package identity", async () => {
+  const file = await temporaryFile("package-lock.json", JSON.stringify({
+    lockfileVersion: 3,
+    packages: {
+      "": {},
+      "node_modules/outer/node_modules/inner": { version: "4.0.0", optional: true },
+    },
+  }));
+
+  const lockfile = await readLockfile(file);
+  assert.deepEqual(Object.keys(lockfile.packages), ["node_modules/outer/node_modules/inner"]);
+});
+
+test("rejects v1 and unknown lockfile versions", async () => {
+  for (const lockfileVersion of [1, 4, "3"]) {
+    const file = await temporaryFile("package-lock.json", JSON.stringify({ lockfileVersion, packages: {} }));
+    await assert.rejects(readLockfile(file), /unsupported lockfileVersion/);
+  }
+});
+
+test("rejects invalid JSON, missing packages, and invalid descriptors", async () => {
+  const invalidJson = await temporaryFile("invalid.json", "{");
+  const missingPackages = await temporaryFile("missing.json", JSON.stringify({ lockfileVersion: 3 }));
+  const invalidDescriptor = await temporaryFile("descriptor.json", JSON.stringify({
+    lockfileVersion: 3,
+    packages: { "node_modules/x": null },
+  }));
+
+  await assert.rejects(readLockfile(invalidJson), /invalid JSON/);
+  await assert.rejects(readLockfile(missingPackages), /packages must be an object/);
+  await assert.rejects(readLockfile(invalidDescriptor), /must be an object/);
+});
+
+test("rejects invalid UTF-8 without replacement decoding", async () => {
+  const file = await temporaryFile("invalid-utf8.json", Buffer.from([0x7b, 0x22, 0x78, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]));
+  await assert.rejects(readLockfile(file), /file is not valid UTF-8/);
+});
+
+test("rejects lockfiles above the documented size limit", async () => {
+  const file = await temporaryFile("large.json", Buffer.alloc(MAX_LOCKFILE_BYTES + 1, 0x20));
+  await assert.rejects(readLockfile(file), new RegExp(`limit is ${MAX_LOCKFILE_BYTES} bytes`));
+});
