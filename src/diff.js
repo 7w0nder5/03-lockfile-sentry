@@ -14,11 +14,10 @@ function state(metadata, field) {
 function changedFields(before, after) {
   const fields = [];
   for (const field of METADATA_FIELDS) {
-    const beforeState = state(before, field);
-    const afterState = state(after, field);
-    if (!isDeepStrictEqual(beforeState, afterState)) {
-      fields.push({ field, before: beforeState, after: afterState });
-    }
+    const present = hasOwn(before, field);
+    if (present === hasOwn(after, field) &&
+        (!present || isDeepStrictEqual(before[field], after[field]))) continue;
+    fields.push({ field, before: state(before, field), after: state(after, field) });
   }
   return fields;
 }
@@ -80,13 +79,11 @@ export function compareLockfiles(before, after) {
     }
   }
 
-  const summary = {
-    added: changes.filter((change) => change.kind === "added").length,
-    removed: changes.filter((change) => change.kind === "removed").length,
-    changed: changes.filter((change) => change.kind === "changed").length,
-    reviewRequired: changes.filter((change) => change.review.length > 0).length,
-    total: changes.length,
-  };
+  const summary = { added: 0, removed: 0, changed: 0, reviewRequired: 0, total: changes.length };
+  for (const change of changes) {
+    summary[change.kind]++;
+    if (change.review.length) summary.reviewRequired++;
+  }
 
   return {
     schemaVersion: REPORT_SCHEMA_VERSION,

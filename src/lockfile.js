@@ -1,4 +1,4 @@
-import { readFile, realpath, stat } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { TextDecoder } from "node:util";
 
 export const MAX_LOCKFILE_BYTES = 10 * 1024 * 1024;
@@ -46,6 +46,25 @@ export async function resolveLockfilePath(source) {
   return realpath(source);
 }
 
+export async function readPair(beforePath, afterPath, stdin) {
+  if (beforePath === "-" && afterPath === "-") {
+    throw new Error("only one lockfile can come from standard input.");
+  }
+  if (beforePath === "-" || afterPath === "-") {
+    // Fail on an invalid file before waiting for a potentially interactive pipe.
+    const file = await readLockfile(beforePath === "-" ? afterPath : beforePath);
+    const piped = await readStandardInput(stdin);
+    return beforePath === "-" ? [piped, file] : [file, piped];
+  }
+
+  const paths = await Promise.all([beforePath, afterPath].map(resolveLockfilePath));
+  const [a, b] = await Promise.all(paths.map((path) => stat(path, { bigint: true })));
+  if (paths[0] === paths[1] || (a.ino !== 0n && a.ino === b.ino && a.dev === b.dev)) {
+    throw new Error("before and after paths resolve to the same file.");
+  }
+  return Promise.all([readLockfile(beforePath), readLockfile(afterPath)]);
+}
+
 export async function readLockfile(source) {
   const fileStat = await stat(source);
   if (!fileStat.isFile()) throw new Error(`${source}: expected a file.`);
@@ -53,18 +72,44 @@ export async function readLockfile(source) {
     throw new Error(`${source}: file is ${fileStat.size} bytes; limit is ${MAX_LOCKFILE_BYTES} bytes.`);
   }
 
-  const buffer = await readFile(source);
+  const handle = await open(source, "r");
+  try {
+    const buffer = await readBounded(handle.createReadStream({ autoClose: false }), source);
+    return parseLockfile(buffer, source);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readBounded(stream, source) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.length;
+    if (size > MAX_LOCKFILE_BYTES) {
+      throw new Error(`${source}: input exceeds the limit of ${MAX_LOCKFILE_BYTES} bytes.`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+export async function readStandardInput(stream) {
+  return parseLockfile(await readBounded(stream, "-"), "-");
+}
+
+function parseLockfile(buffer, source) {
   let text;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(buffer).replace(/^\uFEFF/, "");
+    text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
   } catch {
     throw new Error(`${source}: file is not valid UTF-8.`);
   }
   let data;
   try {
     data = JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${source}: invalid JSON (${error.message}).`);
+  } catch {
+    throw new Error(`${source}: invalid JSON.`);
   }
   validateLockfile(data, source);
 

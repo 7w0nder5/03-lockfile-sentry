@@ -1,54 +1,40 @@
-# Project 03 · Lockfile Sentry
+# Lockfile Sentry · Review npm lockfile changes offline
 
-> Independent GitHub Project 03
+Did an upgrade enable an install script? Did the tarball URL or integrity value change while the version stayed the same? Compare two npm v2 or v3 lockfiles locally with Node.js 20+. The command reads JSON without installing dependencies or contacting a registry.
 
-Lockfile Sentry turns a noisy npm lockfile diff into a deterministic review of security-relevant metadata changes. It runs locally, uses no dependencies or network access, and never installs or executes a package.
-
-```text
-Lockfile Sentry: 3 change(s) — 1 added, 1 removed, 1 changed, 1 need review.
-
-! CHANGED node_modules/@example/runner
-  version: "1.0.0" -> "1.1.0"; resolved: "...runner-1.0.0.tgz" -> "...runner-1.1.0.tgz"; integrity: "sha512-before" -> "sha512-after"; hasInstallScript: (missing) -> true
-  review: install-script-enabled, resolved-changed, integrity-changed
-```
-
-## Why it exists
-
-The npm lockfile format records more than versions. Its `packages` entries include the resolved source, Subresource Integrity value, link status, dependency role, license, executable map, and whether a package has an install script ([npm format reference](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/)). Those changes are easy to miss in a large generated diff.
-
-GitHub's dependency review provides a valuable hosted view of added, removed, updated, vulnerable, and licensed dependencies. GitHub also recommends checking the source diff because some lockfile changes do not change dependencies or cannot be parsed ([dependency review documentation](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/reviewing-dependency-changes-in-a-pull-request)). Its comparison API operates on repository revisions ([API documentation](https://docs.github.com/en/rest/dependency-graph/dependency-review)). Lockfile Sentry complements that workflow with a local, offline comparison of two files.
-
-Install-time metadata deserves visible review. GitHub's analysis of recent npm supply-chain campaigns describes malicious post-install and lifecycle scripts used for secret theft and propagation ([GitHub Security](https://github.blog/security/supply-chain-security/strengthening-supply-chain-security-preparing-for-the-next-malware-campaign/)). Lockfile Sentry highlights a newly enabled install script; it does not label a package as malicious.
-
-## Run it
-
-Node.js 20 or newer is required. No install step is needed:
+## Try the included upgrade
 
 ```sh
 node src/cli.js examples/before.package-lock.json examples/after.package-lock.json
 ```
 
-The shorter command is available after a local link:
+The example removes `old-helper`, adds `new-helper` and upgrades `@example/runner`. Look for the line marked `!`. The runner now declares an install script. Its source and integrity value also changed. The command returns **1** because it found changes.
+
+## Compare with the last commit
+
+From a checkout with an edited `package-lock.json`, pipe the committed version into the CLI. You can use `-` for either side, once. Both sides have the same 10 MiB limit and UTF-8 checks.
 
 ```sh
-npm link
-lockfile-sentry before/package-lock.json after/package-lock.json
+git show HEAD:package-lock.json | lockfile-sentry - package-lock.json --format markdown
 ```
 
-Choose an output format with `--format text`, `--format markdown`, or `--format json`:
+Install the command with `npm link` in the Lockfile Sentry checkout first. The JSON report identifies the piped input as `-`.
+
+## Use it in CI
+
+To save the full diff but only stop for flagged changes, run
 
 ```sh
-lockfile-sentry before.json after.json --format markdown
-lockfile-sentry before.json after.json --format json > lockfile.report.json
+node src/cli.js before.json after.json --fail-on-review --format markdown > review.md
 ```
 
-Exit codes are part of the interface:
+| Exit | Default | With `--fail-on-review` |
+| --- | --- | --- |
+| 0 | No metadata changes | No review reasons |
+| 1 | Any metadata change | At least one review reason |
+| 2 | Invalid arguments or input | Invalid arguments or input |
 
-| Code | Meaning |
-| --- | --- |
-| `0` | Comparison completed and metadata is unchanged |
-| `1` | Comparison completed and one or more changes exist |
-| `2` | Usage, file access, size, JSON, or lockfile validation failed |
+Use `--format json` to process the report in a script. The default is `text`. After `npm link`, you can use `lockfile-sentry` in place of `node src/cli.js`.
 
 ## What it compares
 
@@ -79,7 +65,7 @@ Version 1, an absent or unknown version, missing `packages`, malformed descripto
 
 ## JSON contract
 
-JSON output has `schemaVersion: 1` and this stable top-level shape:
+JSON output has `schemaVersion: 1` and the following shape for two unchanged dependencies:
 
 ```json
 {
@@ -95,11 +81,11 @@ JSON output has `schemaVersion: 1` and this stable top-level shape:
     "packageCount": 2
   },
   "summary": {
-    "added": 1,
-    "removed": 1,
-    "changed": 1,
-    "reviewRequired": 1,
-    "total": 3
+    "added": 0,
+    "removed": 0,
+    "changed": 0,
+    "reviewRequired": 0,
+    "total": 0
   },
   "changes": []
 }
