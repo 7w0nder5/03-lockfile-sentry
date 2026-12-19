@@ -95,6 +95,7 @@ test("rejects a path replaced after the open file is read", async () => {
   });
   const openedStats = stats(20n);
   let closed = false;
+  let reads = 0;
   const handle = {
     async stat() { return openedStats; },
     createReadStream() { return Readable.from([json]); },
@@ -107,7 +108,7 @@ test("rejects a path replaced after the open file is read", async () => {
     },
     async stat(requested, options) {
       assert.deepEqual([requested, options], [source, { bigint: true }]);
-      return stats(21n);
+      return reads++ === 0 ? openedStats : stats(21n);
     },
   };
 
@@ -116,4 +117,24 @@ test("rejects a path replaced after the open file is read", async () => {
     { message: `${source}: file changed while being read.` },
   );
   assert.equal(closed, true);
+});
+
+test("rejects special files before attempting a blocking open", async () => {
+  await assert.rejects(readLockfile("pipe", {
+    async stat() { return { isFile: () => false }; },
+    async open() { assert.fail("special files must not be opened"); },
+  }), /expected a file/);
+});
+
+test("rejects a swapped file before reading and retains the failure if close fails", async () => {
+  const snapshot = { dev: 1n, ino: 5n, size: 10n, isFile: () => true };
+  const handle = {
+    async stat() { return { ...snapshot, ino: 6n }; },
+    createReadStream() { assert.fail("unexpected file must not be read"); },
+    async close() { throw new Error("close failed"); },
+  };
+  await assert.rejects(readLockfile("before", {
+    async stat() { return snapshot; },
+    async open() { return handle; },
+  }), /file changed before reading/);
 });

@@ -71,14 +71,18 @@ export async function readPair(beforePath, afterPath, stdin) {
   if (paths[0] === paths[1] || (a.ino !== 0n && a.ino === b.ino && a.dev === b.dev)) {
     throw new Error("before and after paths resolve to the same file.");
   }
-  return Promise.all([readLockfile(beforePath), readLockfile(afterPath)]);
+  return Promise.all([readLockfile(beforePath, undefined, a), readLockfile(afterPath, undefined, b)]);
 }
 
-export async function readLockfile(source, fileSystem = { open, stat }) {
+export async function readLockfile(source, fileSystem = { open, stat }, expected) {
+  // Opening a FIFO for reading can block before the handle can be inspected.
+  const snapshot = expected ?? await fileSystem.stat(source, { bigint: true });
+  if (!snapshot.isFile()) throw new Error(`${source}: expected a file.`);
+  let failed = false;
   const handle = await fileSystem.open(source, "r");
   try {
     const initial = await handle.stat({ bigint: true });
-    if (!initial.isFile()) throw new Error(`${source}: expected a file.`);
+    if (!sameFile(snapshot, initial)) throw new Error(`${source}: file changed before reading.`);
     if (initial.size > BigInt(MAX_LOCKFILE_BYTES)) {
       throw new Error(`${source}: file is ${initial.size} bytes; limit is ${MAX_LOCKFILE_BYTES} bytes.`);
     }
@@ -89,8 +93,15 @@ export async function readLockfile(source, fileSystem = { open, stat }) {
       throw new Error(`${source}: file changed while being read.`);
     }
     return parseLockfile(buffer, source);
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
-    await handle.close();
+    try {
+      await handle.close();
+    } catch (closeError) {
+      if (!failed) throw closeError;
+    }
   }
 }
 
