@@ -12,7 +12,7 @@ The example removes `old-helper`, adds `new-helper` and upgrades `@example/runne
 
 ## Compare with the last commit
 
-From a checkout with an edited `package-lock.json`, pipe the committed version into the CLI. You can use `-` for either side, once. Both sides have the same 10 MiB limit and UTF-8 checks.
+From a checkout with an edited `package-lock.json`, pipe the committed version into the CLI. You can use `-` for either side, once. Both sides have the same 10 MiB limit and UTF-8 checks. File inputs are read from one open handle and rechecked afterward; replacing or changing a lockfile during the read fails the comparison.
 
 ```sh
 git show HEAD:package-lock.json | lockfile-sentry - package-lock.json --format markdown

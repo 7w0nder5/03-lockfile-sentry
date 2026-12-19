@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import test from "node:test";
 import { MAX_LOCKFILE_BYTES, readLockfile } from "../src/lockfile.js";
 
@@ -79,4 +80,40 @@ test("rejects invalid UTF-8 without replacement decoding", async () => {
 test("rejects lockfiles above the documented size limit", async () => {
   const file = await temporaryFile("large.json", Buffer.alloc(MAX_LOCKFILE_BYTES + 1, 0x20));
   await assert.rejects(readLockfile(file), new RegExp(`limit is ${MAX_LOCKFILE_BYTES} bytes`));
+});
+
+test("rejects a path replaced after the open file is read", async () => {
+  const source = "changing-lockfile.json";
+  const json = Buffer.from('{"lockfileVersion":3,"packages":{}}');
+  const stats = (ino) => ({
+    dev: 7n,
+    ino,
+    size: BigInt(json.length),
+    mtimeNs: 10n,
+    ctimeNs: 11n,
+    isFile: () => true,
+  });
+  const openedStats = stats(20n);
+  let closed = false;
+  const handle = {
+    async stat() { return openedStats; },
+    createReadStream() { return Readable.from([json]); },
+    async close() { closed = true; },
+  };
+  const fileSystem = {
+    async open(requested, flags) {
+      assert.deepEqual([requested, flags], [source, "r"]);
+      return handle;
+    },
+    async stat(requested, options) {
+      assert.deepEqual([requested, options], [source, { bigint: true }]);
+      return stats(21n);
+    },
+  };
+
+  await assert.rejects(
+    readLockfile(source, fileSystem),
+    { message: `${source}: file changed while being read.` },
+  );
+  assert.equal(closed, true);
 });

@@ -18,6 +18,15 @@ export const METADATA_FIELDS = Object.freeze([
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+function sameFile(left, right) {
+  return left.isFile() === right.isFile()
+    && left.dev === right.dev
+    && left.ino === right.ino
+    && left.size === right.size
+    && left.mtimeNs === right.mtimeNs
+    && left.ctimeNs === right.ctimeNs;
+}
+
 function validateLockfile(data, source) {
   if (!isObject(data)) throw new Error(`${source}: top-level JSON value must be an object.`);
   if (!hasOwn(data, "lockfileVersion")) throw new Error(`${source}: lockfileVersion is required.`);
@@ -65,16 +74,20 @@ export async function readPair(beforePath, afterPath, stdin) {
   return Promise.all([readLockfile(beforePath), readLockfile(afterPath)]);
 }
 
-export async function readLockfile(source) {
-  const fileStat = await stat(source);
-  if (!fileStat.isFile()) throw new Error(`${source}: expected a file.`);
-  if (fileStat.size > MAX_LOCKFILE_BYTES) {
-    throw new Error(`${source}: file is ${fileStat.size} bytes; limit is ${MAX_LOCKFILE_BYTES} bytes.`);
-  }
-
-  const handle = await open(source, "r");
+export async function readLockfile(source, fileSystem = { open, stat }) {
+  const handle = await fileSystem.open(source, "r");
   try {
+    const initial = await handle.stat({ bigint: true });
+    if (!initial.isFile()) throw new Error(`${source}: expected a file.`);
+    if (initial.size > BigInt(MAX_LOCKFILE_BYTES)) {
+      throw new Error(`${source}: file is ${initial.size} bytes; limit is ${MAX_LOCKFILE_BYTES} bytes.`);
+    }
     const buffer = await readBounded(handle.createReadStream({ autoClose: false }), source);
+    const finalHandle = await handle.stat({ bigint: true });
+    const finalPath = await fileSystem.stat(source, { bigint: true });
+    if (!sameFile(initial, finalHandle) || !sameFile(initial, finalPath)) {
+      throw new Error(`${source}: file changed while being read.`);
+    }
     return parseLockfile(buffer, source);
   } finally {
     await handle.close();
