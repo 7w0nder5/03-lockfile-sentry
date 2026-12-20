@@ -62,3 +62,26 @@ test("added package formatting preserves an explicit null version", () => {
   };
   assert.match(formatText(nullVersionReport), /version: \+null/);
 });
+
+test("text output renders package-location control characters visibly", () => {
+  const unsafeReport = {
+    ...report,
+    changes: [{
+      kind: "added",
+      location: "node_modules/real\n! ADDED forged\u001b[2J",
+      before: null,
+      after: { version: "1.0.0" },
+      fields: [],
+      review: [],
+    }],
+  };
+
+  const output = formatText(unsafeReport);
+  assert.match(output, /node_modules\/real\\u000a! ADDED forged\\u001b\[2J/);
+  assert.doesNotMatch(output, /\u001b/);
+  assert.equal(output.split("\n").length, 4);
+
+  const markdown = formatMarkdown(unsafeReport);
+  assert.match(markdown, /real<br>! ADDED forged&#92;u001b&#91;2J/);
+  assert.doesNotMatch(markdown, /\u001b/);
+});

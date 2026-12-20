@@ -4,6 +4,15 @@ function valueText(state) {
 
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
+function visibleText(value, preserveLineBreaks = false) {
+  return String(value).replace(
+    preserveLineBreaks
+      ? /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]/g
+      : /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
+    (character) => `\\u${character.codePointAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 function changeDetails(change) {
   if (change.kind === "added") return `version: +${hasOwn(change.after, "version") ? JSON.stringify(change.after.version) : "(missing)"}`;
   if (change.kind === "removed") return `version: -${hasOwn(change.before, "version") ? JSON.stringify(change.before.version) : "(missing)"}`;
@@ -20,7 +29,7 @@ export function formatText(report) {
   const body = report.changes.map((change) => {
     const marker = change.review.length ? "!" : change.kind === "added" ? "+" : change.kind === "removed" ? "-" : "~";
     const lines = [
-      `${marker} ${change.kind.toUpperCase()} ${change.location}`,
+      `${marker} ${change.kind.toUpperCase()} ${visibleText(change.location)}`,
       `  ${changeDetails(change)}`,
     ];
     if (change.review.length) lines.push(`  review: ${change.review.join(", ")}`);
@@ -30,7 +39,7 @@ export function formatText(report) {
 }
 
 function escapeMarkdown(value) {
-  return String(value)
+  return visibleText(value, true)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")

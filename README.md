@@ -36,6 +36,8 @@ node src/cli.js before.json after.json --fail-on-review --format markdown > revi
 
 Use `--format json` to process the report in a script. The default is `text`. After `npm link`, you can use `lockfile-sentry` in place of `node src/cli.js`.
 
+Plain-text output renders control characters in package locations as visible `\uNNNN` text. JSON keeps the exact location string, and Markdown applies its own escaping for table output.
+
 ## What it compares
 
 Package identity is the exact key from the lockfile's `packages` object. Lockfile Sentry does not derive a name from that key, normalize it, change its case, or merge nested locations.
