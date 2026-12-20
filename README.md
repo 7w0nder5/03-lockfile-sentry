@@ -63,6 +63,8 @@ A missing field and a field explicitly set to `false` remain distinct. The JSON 
 - UTF-8 JSON, with or without a byte-order mark
 - files no larger than 10,485,760 bytes
 
+Compared metadata must not contain a number outside JavaScript's finite range. JSON number tokens such as `1e999` are rejected because a JSON report would otherwise serialize the parsed value as `null` and misrepresent the lockfile.
+
 Version 1, an absent or unknown version, missing `packages`, malformed descriptors, invalid JSON, directories, and two paths resolving to the same file are rejected with exit code `2`. The root project entry at key `""` is intentionally excluded because this tool reviews installed dependency locations.
 
 ## JSON contract

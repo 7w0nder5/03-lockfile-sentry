@@ -18,6 +18,19 @@ export const METADATA_FIELDS = Object.freeze([
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+function containsNonFiniteNumber(value) {
+  const pending = [value];
+  while (pending.length) {
+    const current = pending.pop();
+    if (typeof current === "number") {
+      if (!Number.isFinite(current)) return true;
+    } else if (current !== null && typeof current === "object") {
+      for (const nested of Object.values(current)) pending.push(nested);
+    }
+  }
+  return false;
+}
+
 function sameFile(left, right) {
   return left.isFile() === right.isFile()
     && left.dev === right.dev
@@ -39,6 +52,13 @@ function validateLockfile(data, source) {
   for (const [location, descriptor] of Object.entries(data.packages)) {
     if (!isObject(descriptor)) {
       throw new Error(`${source}: packages[${JSON.stringify(location)}] must be an object.`);
+    }
+    for (const field of METADATA_FIELDS) {
+      if (hasOwn(descriptor, field) && containsNonFiniteNumber(descriptor[field])) {
+        throw new Error(
+          `${source}: packages[${JSON.stringify(location)}].${field} contains a number outside the finite JSON range.`,
+        );
+      }
     }
   }
 }

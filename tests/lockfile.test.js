@@ -72,6 +72,20 @@ test("rejects invalid JSON, missing packages, and invalid descriptors", async ()
   await assert.rejects(readLockfile(invalidDescriptor), /must be an object/);
 });
 
+test("rejects compared numbers that JSON output cannot preserve", async () => {
+  const scalar = await temporaryFile("scalar.json", `{
+    "lockfileVersion": 3,
+    "packages": { "node_modules/x": { "version": 1e999 } }
+  }`);
+  const nested = await temporaryFile("nested.json", `{
+    "lockfileVersion": 3,
+    "packages": { "node_modules/x": { "bin": { "x": 1e999 } } }
+  }`);
+
+  await assert.rejects(readLockfile(scalar), /\.version contains a number outside the finite JSON range/);
+  await assert.rejects(readLockfile(nested), /\.bin contains a number outside the finite JSON range/);
+});
+
 test("rejects invalid UTF-8 without replacement decoding", async () => {
   const file = await temporaryFile("invalid-utf8.json", Buffer.from([0x7b, 0x22, 0x78, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]));
   await assert.rejects(readLockfile(file), /file is not valid UTF-8/);
