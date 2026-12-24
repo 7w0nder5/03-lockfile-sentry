@@ -16,6 +16,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "demo": "node scripts/demo.js",
     "test": "node --test"
   },
   "keywords": [

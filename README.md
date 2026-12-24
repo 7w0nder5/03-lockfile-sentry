@@ -12,6 +12,8 @@ node src/cli.js examples/before.package-lock.json examples/after.package-lock.js
 
 The example removes `old-helper`, adds `new-helper` and upgrades `@example/runner`. Look for the line marked `!`. The runner now declares an install script. Its source and integrity value also changed. The command returns **1** because it found changes.
 
+Run `npm run demo` for a machine-checkable walkthrough. It executes the real CLI, verifies exit code `1`, asserts the exact three-change summary and review reasons, then prints a compact JSON evidence record. The test suite runs the same walkthrough.
+
 [Before](examples/before.package-lock.json) · [After](examples/after.package-lock.json) · [Diff engine](src/diff.js) · [Regression tests](tests/diff.test.js)
 
 ## Compare with the last commit
