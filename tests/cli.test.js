@@ -34,6 +34,28 @@ test("returns one and valid JSON when changes exist", async () => {
   assert.equal(JSON.parse(result.stdout).changes[0].location, "node_modules/x");
 });
 
+test("checked-in upgrade example reaches the documented review report", () => {
+  const before = path.resolve("examples/before.package-lock.json");
+  const after = path.resolve("examples/after.package-lock.json");
+  const result = run([before, after]);
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.signal, null);
+  assert.equal(result.stderr, "");
+  assert.equal(result.stdout, `Lockfile Sentry: 3 change(s) — 1 added, 1 removed, 1 changed, 1 need review.
+
+! CHANGED node_modules/@example/runner
+  version: "1.0.0" -> "1.1.0"; resolved: "https://registry.npmjs.org/@example/runner/-/runner-1.0.0.tgz" -> "https://registry.npmjs.org/@example/runner/-/runner-1.1.0.tgz"; integrity: "sha512-before" -> "sha512-after"; hasInstallScript: (missing) -> true
+  review: install-script-enabled, resolved-changed, integrity-changed
+
++ ADDED node_modules/new-helper
+  version: +"3.0.0"
+
+- REMOVED node_modules/old-helper
+  version: -"2.0.0"
+`);
+});
+
 test("review-only exit policy keeps full reports and preserves input errors", async () => {
   const ordinary = await pair({}, { "node_modules/a": { version: "1" } });
   const flagged = await pair({}, { "node_modules/a": { hasInstallScript: true } });
